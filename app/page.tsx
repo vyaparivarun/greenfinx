@@ -11,8 +11,15 @@ type Verdict = {
   marginCheck: null | { piGrandTotal: number; loanAmount: number; loanAssumed: boolean; fairCostInclGst: number; bankShareOfRealCost: number; customerStakeClaimed: number; customerStakeReal: number; subsidy: number | null };
   lines: JLine[]; flags: { code: string; severity: string; message: string }[];
 };
-type Check = { id: string; header: Record<string, unknown>; readNotes: string[]; verdict: Verdict; createdAt: string; fileName?: string; audit?: { appVersion: string; sourcesUsed: { name: string; url?: string | null; observedAt: string }[] } | null; expiresAt?: string | null };
+type Check = { id: string; header: Record<string, unknown>; readNotes: string[]; verdict: Verdict; createdAt: string; fileName?: string; audit?: { appVersion: string; sourcesUsed: { name: string; url?: string | null; observedAt: string }[] } | null; expiresAt?: string | null; installerHistory?: { checks: number; avgDifferencePct: number; inflated: number } | null };
 type HistRow = { id: string; fileName: string; createdAt: string; header?: { epcName?: string; systemKw?: number; state?: string }; verdict?: { label: string; headline: string } };
+
+function freshness(b: Band): string {
+  if (b.sources.every((s) => s.name.includes("starting estimate"))) return "Estimate, no live price yet";
+  const newest = Math.max(...b.sources.map((s) => new Date(s.observedAt).getTime()));
+  const days = Math.max(0, Math.round((Date.now() - newest) / 86400000));
+  return `Price from ${days === 0 ? "today" : days === 1 ? "1 day ago" : `${days} days ago`}${b.confidence === "low" ? ", low confidence" : ""}`;
+}
 
 const inr = (n: number | null | undefined) => (n == null ? "–" : "₹" + Math.round(n).toLocaleString("en-IN"));
 const unitLabel: Record<string, string> = { per_wp: "/Wp", per_unit: " each", per_m: "/m", per_kg: "/kg", per_kw: "/kW of system" };
@@ -274,6 +281,7 @@ function Result({ c, admin, onDeleted }: { c: Check; admin: boolean; onDeleted: 
         {m && <div className="stat"><b>{Math.round(m.bankShareOfRealCost * 100)}%</b><span>of the real cost covered by the loan of {inr(m.loanAmount)}{m.loanAssumed ? " (assumed 80%)" : ""}</span></div>}
         {m && <div className="stat"><b>{inr(m.customerStakeReal)}</b><span>Customer&apos;s real stake, not {inr(m.customerStakeClaimed)}</span></div>}
       </div>
+      {c.installerHistory && <p className="small"><b>Installer history:</b> {c.installerHistory.checks} earlier PI{c.installerHistory.checks > 1 ? "s" : ""} from this installer ran {c.installerHistory.avgDifferencePct >= 0 ? "+" : ""}{(c.installerHistory.avgDifferencePct * 100).toFixed(0)}% against fair prices on average; {c.installerHistory.inflated} were inflated.</p>}
       {m?.subsidy ? <p className="small">A subsidy of {inr(m.subsidy)} is expected. Under PM Surya Ghar it is credited to the loan account after commissioning, so it doesn&apos;t change the fair cost.</p> : null}
 
       {v.flags.length > 0 && (
@@ -295,7 +303,7 @@ function Result({ c, admin, onDeleted }: { c: Check; admin: boolean; onDeleted: 
                 <td className="num">{j.fairLow != null ? `${inr(j.fairLow)} to ${inr(j.fairHigh)}` : "–"}{j.band ? <div className="small">{inr(j.band.typical)}{unitLabel[j.band.unit]} typical</div> : null}</td>
                 <td><span className={"pill " + j.status}>{statusLabel[j.status]}</span>{j.overBy ? <div className="small">{inr(j.overBy)} over typical</div> : null}</td>
                 <td className="small">
-                  {j.band ? <>{j.band.basis}. {j.band.confidence === "low" ? "Estimated. " : ""}{j.band.sources.map((s, k) => <span key={k}>{s.url ? <a href={s.url} target="_blank" rel="noreferrer">{s.name}</a> : s.name} ({s.observedAt}){k < j.band!.sources.length - 1 ? ", " : ""}</span>)}</> : null}
+                  {j.band ? <><b>{freshness(j.band)}</b><br />{j.band.basis}. {j.band.sources.map((s, k) => <span key={k}>{s.url ? <a href={s.url} target="_blank" rel="noreferrer">{s.name}</a> : s.name} ({s.observedAt}){k < j.band!.sources.length - 1 ? ", " : ""}</span>)}</> : null}
                   {j.note ? <div>{j.note}</div> : null}
                 </td>
               </tr>

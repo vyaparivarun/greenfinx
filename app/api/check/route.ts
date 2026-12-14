@@ -1,4 +1,5 @@
 import { ObjectId } from "mongodb";
+import { createHash } from "node:crypto";
 import { currentUser } from "@/lib/auth.ts";
 import { db, ensureIndexes } from "@/lib/db.ts";
 import { readPi } from "@/lib/extract.ts";
@@ -40,10 +41,12 @@ export async function POST(req: Request) {
   ]).toArray();
   const hints = hintRows.map((r) => `"${r._id.d}" → ${r._id.c}`);
 
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const fileHash = createHash("sha256").update(bytes).digest("hex");
   let pi: ExtractedPi;
   const started = Date.now();
   try {
-    pi = await readPi({ data: new Uint8Array(await file.arrayBuffer()), mediaType: file.type, filename: file.name.slice(0, 100) }, hints);
+    pi = await readPi({ data: bytes, mediaType: file.type, filename: file.name.slice(0, 100) }, hints);
   } catch (e) {
     console.error("readPi failed", e);
     return fail("We couldn't read this PI. Try a clearer copy or a PDF.", 422);
@@ -66,11 +69,36 @@ export async function POST(req: Request) {
 
   const now = new Date();
   const checkId = new ObjectId();
+  const epcKey = (pi.header.epcGstin || pi.header.epcName || "").toUpperCase().replace(/[^A-Z0-9]/g, "") || null;
+  const panelCount = pi.lines.filter((l) => l.category === "panel").reduce((s, l) => s + (l.quantity ?? 0), 0);
+  const nearKey = epcKey && pi.header.systemKw ? [epcKey, pi.header.systemKw, panelCount, pi.header.documentDate ?? ""].join("|") : null;
+
+  // Installer history: how this installer's earlier PIs compared with fair prices (all lenders, totals only).
+  const past = epcKey ? await d.collection("checks").find({ epcKey }, { projection: { "verdict.differencePct": 1, "verdict.label": 1, createdAt: 1 } }).sort({ createdAt: -1 }).limit(50).toArray() : [];
+  const installerHistory = past.length
+    ? { checks: past.length, avgDifferencePct: past.reduce((s, c) => s + (c.verdict?.differencePct ?? 0), 0) / past.length, inflated: past.filter((c) => c.verdict?.label === "inflated").length }
+    : null;
+
+  // Duplicate alerts: the same file, or the same installer, size, panel count and date, seen before.
+  const dupes = await d.collection("checks").find(
+    { $or: [{ fileHash }, ...(nearKey ? [{ nearKey }] : [])] },
+    { projection: { userId: 1, org: 1, fileHash: 1, createdAt: 1, "verdict.piTotalExGst": 1 } },
+  ).limit(10).toArray();
+  for (const c of dupes) {
+    const same = c.fileHash === fileHash;
+    const otherLender = c.org !== user.org;
+    const changed = !same && Math.abs((c.verdict?.piTotalExGst ?? 0) - verdict.piTotalExGst) > 1;
+    verdict.flags.unshift({
+      code: same ? "duplicate_file" : "duplicate_project",
+      severity: otherLender || changed ? "high" : "medium",
+      message: `${same ? "This exact PI file" : "A PI from the same installer, with the same size, panel count and date,"} was checked on ${new Date(c.createdAt).toLocaleDateString("en-IN")}${otherLender ? " by another lender" : ""}${changed ? `, with a different total (${Math.round(c.verdict.piTotalExGst).toLocaleString("en-IN")} before GST)` : ""}.`,
+    });
+  }
   const retentionDays = Number(process.env.RETENTION_DAYS) > 0 ? Number(process.env.RETENTION_DAYS) : 730;
   const usedSources = [...new Map(verdict.lines.flatMap((j) => j.band?.sources ?? []).map((s) => [`${s.name}|${s.observedAt}`, s])).values()];
   await d.collection("checks").insertOne({
-    _id: checkId, userId: user.id, createdAt: now, fileName: file.name.slice(0, 100),
-    header: pi.header, pi, readNotes: pi.readNotes ?? [], verdict, model: process.env.PI_MODEL || "anthropic/claude-sonnet-5.5",
+    _id: checkId, userId: user.id, org: user.org, epcKey, fileHash, nearKey, createdAt: now, fileName: file.name.slice(0, 100),
+    installerHistory, header: pi.header, pi, readNotes: pi.readNotes ?? [], verdict, model: process.env.PI_MODEL || "anthropic/claude-sonnet-5.5",
     audit: { appVersion: APP_VERSION, commit: process.env.VERCEL_GIT_COMMIT_SHA ?? null, model: process.env.PI_MODEL || "anthropic/claude-sonnet-5.5", libraryPoints: library.length, sourcesUsed: usedSources },
     expiresAt: new Date(now.getTime() + retentionDays * 86400000),
     inputs: { systemKw: kw, state: state || null, dcr: dcr ?? null, loanAmount, subsidy }, ms: Date.now() - started,
@@ -87,7 +115,7 @@ export async function POST(req: Request) {
   }));
   if (rows.length) await d.collection("pi_lines").insertMany(rows.map((r) => ({ ...r, expiresAt: new Date(now.getTime() + retentionDays * 86400000) })));
 
-  return json({ id: String(checkId), header: pi.header, readNotes: pi.readNotes ?? [], verdict, createdAt: now, audit: { appVersion: APP_VERSION, sourcesUsed: usedSources }, expiresAt: new Date(now.getTime() + retentionDays * 86400000) });
+  return json({ id: String(checkId), header: pi.header, readNotes: pi.readNotes ?? [], verdict, installerHistory, createdAt: now, audit: { appVersion: APP_VERSION, sourcesUsed: usedSources }, expiresAt: new Date(now.getTime() + retentionDays * 86400000) });
 }
 
 export async function GET() {
