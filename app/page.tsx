@@ -440,11 +440,12 @@ function Result({ c, admin, onBack, onDeleted, onUpdated, readOnly }: { c: Check
 
       <section className={"verdict " + v.label}>
         <div className="verdict-top">
-          <span className={"chip lg " + v.label}>{labelText[v.label]}</span>
-          <span className="muted small">Confidence {v.confidence} · {Math.round(v.judgedShare * 100)}% of the PI&apos;s value priced</span>
+          <span className={"chip lg " + v.label}>{v.label === "cant_tell" && sys ? "Needs details" : labelText[v.label]}</span>
+          <span className="muted small">Confidence {v.confidence} · {v.basis === "system" ? "priced as a whole system, per kW" : `${Math.round(v.judgedShare * 100)}% of the PI's value priced line by line`}</span>
         </div>
         <div className="verdict-big">{big}</div>
-        {v.label === "cant_tell" ? <p className="verdict-sub">{v.headline}</p>
+        {v.label === "cant_tell" && sys ? <p className="verdict-sub">At {inr(sys.piPerKw)}/kW, this PI could be fair or inflated: a fair price for systems like it runs from {inr(sys.fairPerKw[0])} to {inr(sys.fairPerKw[2])}/kW. Fill in the details below to narrow it.</p>
+          : v.label === "cant_tell" ? <p className="verdict-sub">{v.headline}</p>
           : sys && sys.assumed.length && v.basis === "system" ? <p className="verdict-sub">{v.headline}</p>
           : <p className="verdict-sub">{Math.abs(Math.round(v.differencePct * 100))}% {v.differenceExGst >= 0 ? "above" : "below"} market, before GST. {verdictLine(v)}</p>}
         <p className="muted small">{meta}</p>
@@ -531,7 +532,7 @@ function SystemPanel({ sys, itemised }: { sys: SysCheck; itemised: boolean }) {
           <span className="band" style={{ left: `${(sys.fairPerKw[0] / (Math.max(sys.fairPerKw[2], sys.piPerKw) * 1.15)) * 100}%`, width: `${((sys.fairPerKw[2] - sys.fairPerKw[0]) / (Math.max(sys.fairPerKw[2], sys.piPerKw) * 1.15)) * 100}%` }} />
           <span className={"pin " + (sys.status === "high" ? "high" : sys.status === "low" ? "low" : "fair")} style={{ left: `${(sys.piPerKw / (Math.max(sys.fairPerKw[2], sys.piPerKw) * 1.15)) * 100}%` }} />
         </div>
-        <p className="small">This PI: <b>{inr(sys.piPerKw)}/kW</b> for {sys.kw} kW. A fair price for this setup: {inr(sys.fairPerKw[0])} to {inr(sys.fairPerKw[2])}/kW, typically {inr(sys.fairPerKw[1])}.</p>
+        <p className="small">This PI: <b>{inr(sys.piPerKw)}/kW</b> for {sys.kw} kW. A fair price for this setup: {inr(sys.fairPerKw[0])} to {inr(sys.fairPerKw[2])}/kW{sys.assumed.filter((a) => a !== "battery").length ? "" : `, typically ${inr(sys.fairPerKw[1])}`}.</p>
         {sys.peers ? <p className="small">Similar PIs checked so far ({sys.peers.segment}): median <b>{inr(sys.peers.medianPerKw)}/kW</b> across {sys.peers.count}.</p>
           : <p className="muted small">Comparison with similar PIs starts once three of the same kind and size have been checked.</p>}
         {sys.assumed.length > 0 && <p className="muted small">The range is wide because the PI doesn&apos;t give the {sys.assumed.join(", ")}.</p>}
@@ -680,10 +681,10 @@ function LineRow({ j }: { j: JLine }) {
         <span className="line-bar">
           {has ? (
             <span className="bar"><span className="band" style={{ left: pct(j.fairLow!), width: `calc(${pct(j.fairHigh!)} - ${pct(j.fairLow!)})` }} /><span className={"pin " + j.status} style={{ left: pct(j.line.amount) }} /></span>
-          ) : <span className="muted small">No market price for this line</span>}
+          ) : <span className="muted small">{/^system_/.test(j.line.category) ? "Priced with the whole system, above" : "No market price for this line"}</span>}
         </span>
         <span className="line-amt"><b>{inr(j.line.amount)}</b>{has ? <span className="muted small">fair {lakh(j.fairLow!)}–{lakh(j.fairHigh!)}</span> : null}</span>
-        <span className={"chip " + j.status}>{statusLabel[j.status]}</span>
+        <span className={"chip " + j.status}>{/^system_/.test(j.line.category) ? "Lump sum" : statusLabel[j.status]}</span>
       </button>
       {open && (
         <div className="line-more">
