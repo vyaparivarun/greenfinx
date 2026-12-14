@@ -16,8 +16,8 @@ type Check = { id: string; header: Record<string, unknown>; readNotes: string[];
 type HistRow = { id: string; fileName: string; createdAt: string; header?: { epcName?: string; systemKw?: number; state?: string }; verdict?: { label: string; headline: string } };
 type View = "check" | "history" | "prices" | "admin";
 
-const inr = (n: number | null | undefined) => (n == null ? "–" : "₹" + Math.round(n).toLocaleString("en-IN"));
-const lakh = (n: number) => (Math.abs(n) >= 100000 ? `₹${(n / 100000).toFixed(2)} L` : inr(n));
+const inr = (n: number | null | undefined) => (n == null ? "–" : (n < 0 ? "−₹" : "₹") + Math.abs(Math.round(n)).toLocaleString("en-IN"));
+const lakh = (n: number) => (Math.abs(n) >= 100000 ? `${n < 0 ? "−" : ""}₹${(Math.abs(n) / 100000).toFixed(2)} L` : inr(n));
 const rate = (n: number) => (n < 100 ? "₹" + n.toFixed(1) : inr(n));
 const unitLabel: Record<string, string> = { per_wp: "/Wp", per_unit: " each", per_m: "/m", per_kg: "/kg", per_kw: "/kW" };
 const statusLabel: Record<string, string> = { fair: "Fair", high: "High", low: "Low", cant_judge: "Can't judge" };
@@ -103,7 +103,6 @@ function Landing({ onSignedIn, onExample }: { onSignedIn: () => void; onExample:
           <h1>Know if a solar quote is inflated before you lend.</h1>
           <p className="lead">Upload the installer&apos;s PI. Green Fin X prices every line against dated market prices and tells you how much of the loan is paying for the customer&apos;s own 20%.</p>
           <GoogleButton onSignedIn={onSignedIn} />
-          <p className="fine">Test version: sign in with any Google account.</p>
         </div>
         <div>
           <ExampleReport />
@@ -210,7 +209,7 @@ function GoogleButton({ onSignedIn }: { onSignedIn: () => void }) {
   return (
     <div className="gbtn-wrap">
       <div ref={ref} className="gbtn" />
-      {busy && <p className="fine">Signing you in…</p>}
+      <p className="fine">{busy ? "Signing you in…" : "Test version: sign in with any Google account."}</p>
       {err && <div className="alert">{err}</div>}
     </div>
   );
