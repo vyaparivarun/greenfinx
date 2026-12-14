@@ -149,7 +149,7 @@ test("a PI at or below the fair price keeps the customer's stake as the PI shows
   pi.lines = pi.lines.map((l: any) => ({ ...l, amount: Math.round(l.amount * 0.6) }));
   const total = pi.lines.reduce((a: number, l: any) => a + l.amount, 0);
   pi.header.totalBeforeGst = total; pi.header.totalGst = Math.round(total * 0.089); pi.header.grandTotal = total + pi.header.totalGst;
-  const v = buildVerdict(pi, [], { asOf: "2026-12-14", spec: { customerType: "industrial", panelDcr: false, inverterType: "string", structureType: "standard" } as any });
+  const v = buildVerdict(pi, [], { asOf, spec: { customerType: "industrial", panelDcr: false, inverterType: "string", structureType: "standard" } as any });
   if (v.marginCheck) {
     assert.ok(v.label !== "inflated");
     assert.ok(Math.abs(v.marginCheck.bankShareOfRealCost - 0.8) < 0.001);
