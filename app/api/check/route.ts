@@ -9,6 +9,7 @@ import { fail, json } from "@/lib/http.ts";
 import type { ExtractedPi } from "@/lib/types.ts";
 import { normaliseBrand } from "@/lib/parts.ts";
 import { APP_VERSION } from "@/lib/version.ts";
+import { pickModel } from "@/lib/model.ts";
 
 export const maxDuration = 300;
 
@@ -98,8 +99,8 @@ export async function POST(req: Request) {
   const usedSources = [...new Map(verdict.lines.flatMap((j) => j.band?.sources ?? []).map((s) => [`${s.name}|${s.observedAt}`, s])).values()];
   await d.collection("checks").insertOne({
     _id: checkId, userId: user.id, org: user.org, epcKey, fileHash, nearKey, createdAt: now, fileName: file.name.slice(0, 100),
-    installerHistory, header: pi.header, pi, readNotes: pi.readNotes ?? [], verdict, model: process.env.PI_MODEL || "anthropic/claude-sonnet-5.5",
-    audit: { appVersion: APP_VERSION, commit: process.env.VERCEL_GIT_COMMIT_SHA ?? null, model: process.env.PI_MODEL || "anthropic/claude-sonnet-5.5", libraryPoints: library.length, sourcesUsed: usedSources },
+    installerHistory, header: pi.header, pi, readNotes: pi.readNotes ?? [], verdict, model: pickModel("pi").name,
+    audit: { appVersion: APP_VERSION, commit: process.env.VERCEL_GIT_COMMIT_SHA ?? null, model: pickModel("pi").name, libraryPoints: library.length, sourcesUsed: usedSources },
     expiresAt: new Date(now.getTime() + retentionDays * 86400000),
     inputs: { systemKw: kw, state: state || null, dcr: dcr ?? null, loanAmount, subsidy }, ms: Date.now() - started,
   });

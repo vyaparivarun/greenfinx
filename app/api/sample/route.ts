@@ -4,8 +4,9 @@ import { loadLibrary } from "@/lib/library.ts";
 import { buildVerdict } from "@/lib/verdict.ts";
 import { normaliseBrand } from "@/lib/parts.ts";
 import { SAMPLE_PI_BASE64 } from "@/lib/sample-pi.ts";
+import { SAMPLE_PI_READ } from "@/lib/sample-pi-read.ts";
 import { APP_VERSION } from "@/lib/version.ts";
-import { fail, json } from "@/lib/http.ts";
+import { json } from "@/lib/http.ts";
 
 export const maxDuration = 300;
 
@@ -22,8 +23,13 @@ export async function GET() {
       row = { _id: "sample_pi", version: APP_VERSION, pi, at: new Date() };
     }
   } catch (e) {
-    console.error("sample read failed", e);
-    return fail("The sample couldn't be read just now.", 502);
+    // No AI connected yet (or it failed): show the price check on the lines typed in by hand.
+    console.error("sample read failed, using pre-filled lines", e instanceof Error ? e.message : e);
+    const verdict = buildVerdict(SAMPLE_PI_READ, await loadLibrary(d), { asOf: new Date() });
+    return json({
+      id: "sample", header: SAMPLE_PI_READ.header, verdict, createdAt: new Date(), sample: true, prefilled: true,
+      readNotes: ["The AI reader isn't connected yet, so this sample's lines were typed in by hand. Everything after reading (prices, flags, verdict) ran for real."],
+    });
   }
   const pi = row.pi as Parameters<typeof buildVerdict>[0];
   const verdict = buildVerdict(pi, await loadLibrary(d), { asOf: new Date() });

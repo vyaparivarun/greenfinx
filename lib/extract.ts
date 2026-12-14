@@ -5,6 +5,7 @@ import { generateText, Output } from "ai";
 import { z } from "zod";
 import { CATEGORIES } from "./catalog.ts";
 import type { ExtractedPi } from "./types.ts";
+import { pickModel } from "./model.ts";
 
 const num = z.number().nullable();
 
@@ -56,7 +57,7 @@ The document may be a scan, a phone photo, partly handwritten, or in Hindi or an
 If a value is not on the document, use null. Never guess a brand, a DCR status or a size that isn't written.`;
 
 export async function readPi(file: { data: Uint8Array; mediaType: string; filename: string }, hints: string[] = []): Promise<ExtractedPi> {
-  const model = process.env.PI_MODEL || "anthropic/claude-sonnet-5.5";
+  const { model } = pickModel("pi");
   const hintText = hints.length
     ? `\n\nEarlier PIs from this installer used these line names and categories, which may help:\n${hints.slice(0, 40).join("\n")}`
     : "";

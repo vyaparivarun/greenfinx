@@ -132,3 +132,11 @@ test("verdict is the same for the same input", () => {
   const b = buildVerdict(cav, SEED_POINTS, { asOf });
   assert.deepEqual(a, b);
 });
+
+test("the pre-filled sample PI gives a verdict", async () => {
+  const { SAMPLE_PI_READ } = await import("../lib/sample-pi-read.ts");
+  const v = buildVerdict(SAMPLE_PI_READ, SEED_POINTS, { asOf });
+  assert.ok(v.lines.length === 10);
+  assert.ok(v.judgedShare > 0.6);
+  assert.ok(v.flags.some((f) => f.code === "vague_line"));
+});
