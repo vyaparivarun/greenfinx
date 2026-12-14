@@ -86,6 +86,10 @@ export function findFlags(pi: ExtractedPi): Flag[] {
         : "The PI includes net metering but doesn't say whether the panels are DCR. Ask for the DCR certificate.",
     });
   }
+  const panelKw = lines.filter((l) => l.category === "panel" && l.panelWp && l.quantity).reduce((s, l) => s + ((l.panelWp as number) * (l.quantity as number)) / 1000, 0);
+  if (header.systemKw && panelKw && Math.abs(panelKw - header.systemKw) / header.systemKw > 0.05) {
+    flags.push({ code: "system_size", severity: "high", message: `Panels add up to ${panelKw.toFixed(2)} kW, but the PI says ${header.systemKw} kW.` });
+  }
   const kw = systemKw(header, lines);
   const invKw = lines.filter((l) => l.category === "inverter").reduce((s, l) => s + (l.inverterKw ?? 0) * (l.quantity ?? 1), 0);
   if (kw && invKw && (invKw < kw * 0.7 || invKw > kw * 1.3)) {
@@ -102,7 +106,7 @@ const CONF_SCORE: Record<Confidence, number> = { high: 1, medium: 0.6, low: 0.3 
 export function buildVerdict(
   pi: ExtractedPi,
   library: PricePoint[],
-  opts: { asOf?: Date; loanAmount?: number | null } = {},
+  opts: { asOf?: Date; loanAmount?: number | null; subsidy?: number | null } = {},
 ): Verdict {
   const asOf = opts.asOf ?? (pi.header.documentDate ? new Date(pi.header.documentDate) : new Date());
   const lines = pi.lines.map((l) => judgeLine(l, pi, library, asOf));
@@ -165,6 +169,7 @@ export function buildVerdict(
       bankShareOfRealCost: loan / fairIncl,
       customerStakeClaimed: grand - loan,
       customerStakeReal: fairIncl - loan,
+      subsidy: opts.subsidy ?? null,
     };
   }
 
@@ -180,6 +185,11 @@ export function buildVerdict(
     judgedShare,
     marginCheck,
     lines,
-    flags: findFlags(pi),
+    flags: [
+      ...findFlags(pi),
+      ...(opts.subsidy && pi.lines.some((l) => l.category === "panel" && l.dcr !== true)
+        ? [{ code: "subsidy_dcr", severity: "high" as const, message: "A subsidy is expected, but the panels aren't shown as DCR. Subsidy under PM Surya Ghar needs DCR panels." }]
+        : []),
+    ],
   };
 }

@@ -125,4 +125,5 @@ export interface MarginCheck {
   bankShareOfRealCost: number; // 0.89 = 89%
   customerStakeClaimed: number;
   customerStakeReal: number;
+  subsidy: number | null;
 }

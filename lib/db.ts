@@ -26,6 +26,9 @@ export async function ensureIndexes(d: Db) {
     d.collection("pi_lines").createIndex({ category: 1, state: 1, documentDate: -1 }),
     d.collection("pi_lines").createIndex({ epcGstin: 1 }),
     d.collection("collector_runs").createIndex({ at: -1 }),
+    // Retention: checks and PI line prices are deleted automatically when expiresAt passes.
+    d.collection("checks").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+    d.collection("pi_lines").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
   ]);
   indexed = true;
 }

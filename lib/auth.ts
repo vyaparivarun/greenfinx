@@ -18,6 +18,7 @@ export interface SessionUser {
   name: string;
   org: string;
   role: "funder" | "admin";
+  status: "pending" | "active";
   freeEmail: boolean;
 }
 
@@ -55,6 +56,7 @@ export async function currentUser(): Promise<SessionUser | null> {
       name: u.name,
       org: u.org,
       role: isAdminEmail(u.email) ? "admin" : "funder",
+      status: isAdminEmail(u.email) || u.status === "active" ? "active" : "pending",
       freeEmail: isFreeEmail(u.email),
     };
   } catch {

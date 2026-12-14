@@ -52,6 +52,7 @@ const piSchema = z.object({
 const SYSTEM = `You read solar Proforma Invoices (PIs), quotations and invoices from Indian EPC installers.
 Return every priced line. Put amounts in rupees before GST. If the document only shows GST-inclusive amounts, convert them to before-GST using the GST rate shown, and say so in readNotes.
 Do not return any customer details: no customer name, address, phone, email, PAN, Aadhaar or account numbers.
+The document may be a scan, a phone photo, partly handwritten, or in Hindi or another Indian language. Read it as carefully as you can, write descriptions in English, and add a readNotes entry for any value you could not read clearly.
 If a value is not on the document, use null. Never guess a brand, a DCR status or a size that isn't written.`;
 
 export async function readPi(file: { data: Uint8Array; mediaType: string; filename: string }, hints: string[] = []): Promise<ExtractedPi> {

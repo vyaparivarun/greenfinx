@@ -6,6 +6,8 @@ import { loadLibrary } from "@/lib/library.ts";
 import { buildVerdict } from "@/lib/verdict.ts";
 import { fail, json } from "@/lib/http.ts";
 import type { ExtractedPi } from "@/lib/types.ts";
+import { normaliseBrand } from "@/lib/parts.ts";
+import { APP_VERSION } from "@/lib/version.ts";
 
 export const maxDuration = 300;
 
@@ -21,6 +23,7 @@ function num(v: FormDataEntryValue | null): number | null {
 export async function POST(req: Request) {
   const user = await currentUser();
   if (!user) return fail("Please sign in.", 401);
+  if (user.status !== "active") return fail("Your account is waiting for approval.", 403);
   const form = await req.formData().catch(() => null);
   const file = form?.get("file");
   if (!(file instanceof File)) return fail("Choose a PI file to upload.");
@@ -47,6 +50,7 @@ export async function POST(req: Request) {
   }
   if (!pi.lines?.length) return fail("No priced lines were found in this file.", 422);
 
+  pi.lines.forEach((l) => { l.brand = normaliseBrand(l.brand); });
   // What the credit manager typed wins over what the AI read.
   const kw = num(form!.get("systemKw"));
   const state = typeof form!.get("state") === "string" ? String(form!.get("state")).trim().slice(0, 40) : "";
@@ -55,16 +59,21 @@ export async function POST(req: Request) {
   if (state) pi.header.state = state;
   if (dcr === "yes" || dcr === "no") pi.lines.forEach((l) => { if (l.category === "panel") l.dcr = dcr === "yes"; });
   const loanAmount = num(form!.get("loanAmount"));
+  const subsidy = num(form!.get("subsidy"));
 
   const library = await loadLibrary(d);
-  const verdict = buildVerdict(pi, library, { loanAmount, asOf: new Date() });
+  const verdict = buildVerdict(pi, library, { loanAmount, subsidy, asOf: new Date() });
 
-  const checkId = new ObjectId();
   const now = new Date();
+  const checkId = new ObjectId();
+  const retentionDays = Number(process.env.RETENTION_DAYS) > 0 ? Number(process.env.RETENTION_DAYS) : 730;
+  const usedSources = [...new Map(verdict.lines.flatMap((j) => j.band?.sources ?? []).map((s) => [`${s.name}|${s.observedAt}`, s])).values()];
   await d.collection("checks").insertOne({
     _id: checkId, userId: user.id, createdAt: now, fileName: file.name.slice(0, 100),
-    header: pi.header, readNotes: pi.readNotes ?? [], verdict, model: process.env.PI_MODEL || "anthropic/claude-sonnet-5.5",
-    inputs: { systemKw: kw, state: state || null, dcr: dcr ?? null, loanAmount }, ms: Date.now() - started,
+    header: pi.header, pi, readNotes: pi.readNotes ?? [], verdict, model: process.env.PI_MODEL || "anthropic/claude-sonnet-5.5",
+    audit: { appVersion: APP_VERSION, commit: process.env.VERCEL_GIT_COMMIT_SHA ?? null, model: process.env.PI_MODEL || "anthropic/claude-sonnet-5.5", libraryPoints: library.length, sourcesUsed: usedSources },
+    expiresAt: new Date(now.getTime() + retentionDays * 86400000),
+    inputs: { systemKw: kw, state: state || null, dcr: dcr ?? null, loanAmount, subsidy }, ms: Date.now() - started,
   });
   // The PI price database: line prices by installer and state, with no customer details.
   const rows = verdict.lines.map((j) => ({
@@ -76,9 +85,9 @@ export async function POST(req: Request) {
     panelWp: j.line.panelWp ?? null, panelTech: j.line.panelTech ?? null, dcr: j.line.dcr ?? null,
     inverterKw: j.line.inverterKw ?? null, cableSqmm: j.line.cableSqmm ?? null,
   }));
-  if (rows.length) await d.collection("pi_lines").insertMany(rows);
+  if (rows.length) await d.collection("pi_lines").insertMany(rows.map((r) => ({ ...r, expiresAt: new Date(now.getTime() + retentionDays * 86400000) })));
 
-  return json({ id: String(checkId), header: pi.header, readNotes: pi.readNotes ?? [], verdict, createdAt: now });
+  return json({ id: String(checkId), header: pi.header, readNotes: pi.readNotes ?? [], verdict, createdAt: now, audit: { appVersion: APP_VERSION, sourcesUsed: usedSources }, expiresAt: new Date(now.getTime() + retentionDays * 86400000) });
 }
 
 export async function GET() {
