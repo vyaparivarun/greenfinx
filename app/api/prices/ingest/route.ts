@@ -9,7 +9,7 @@ const KINDS: SourceKind[] = ["report", "brand", "retailer", "marketplace", "inde
 
 // Called by the n8n collectors: one fetched page per call.
 export async function POST(req: Request) {
-  if (!collectorAllowed(req)) return fail("Not allowed.", 401);
+  if (!(await collectorAllowed(req))) return fail("Not allowed.", 401);
   const body = await req.json().catch(() => null);
   const sourceName = typeof body?.sourceName === "string" ? body.sourceName.slice(0, 80) : "";
   const sourceUrl = typeof body?.sourceUrl === "string" && /^https:\/\//.test(body.sourceUrl) ? body.sourceUrl.slice(0, 500) : null;

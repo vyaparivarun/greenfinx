@@ -8,7 +8,7 @@ import { fail, json } from "@/lib/http.ts";
 // Loads the hand-checked starting prices into the library. Safe to run again.
 export async function POST(req: Request) {
   const user = await currentUser();
-  if (!collectorAllowed(req) && user?.role !== "admin") return fail("Not allowed.", 401);
+  if (!(await collectorAllowed(req)) && user?.role !== "admin") return fail("Not allowed.", 401);
   const d = await db();
   await ensureIndexes(d);
   let added = 0;

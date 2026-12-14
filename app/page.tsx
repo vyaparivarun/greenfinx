@@ -168,7 +168,24 @@ function Workspace({ user }: { user: User }) {
         ) : <p className="small">No checks yet.</p>}
       </div>
       <Library />
+      {user.role === "admin" && <Admin />}
     </>
+  );
+}
+
+function Admin() {
+  const [msg, setMsg] = useState("");
+  const [key, setKey] = useState("");
+  return (
+    <div className="card no-print">
+      <h2>Admin</h2>
+      <div className="row" style={{ justifyContent: "flex-start" }}>
+        <button className="ghost" onClick={() => api<{ added: number; total: number }>("/api/admin/seed", { method: "POST" }).then((d) => setMsg(`Starting prices loaded: ${d.added} new of ${d.total}.`)).catch((e) => setMsg(e.message))}>Load starting prices</button>
+        <button className="ghost" onClick={() => api<{ key: string }>("/api/admin/collector-key").then((d) => setKey(d.key)).catch((e) => setMsg(e.message))}>Show collector key for n8n</button>
+      </div>
+      {msg && <p className="small">{msg}</p>}
+      {key && <p className="small">Header <b>x-gfx-collector-key</b>, value: <code>{key}</code>. Paste it into the n8n credential, then hide this page.</p>}
+    </div>
   );
 }
 

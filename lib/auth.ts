@@ -3,14 +3,13 @@ import bcrypt from "bcryptjs";
 import { cookies } from "next/headers";
 import { ObjectId } from "mongodb";
 import { db } from "./db.ts";
+import { appSecret } from "./secrets.ts";
 
 const COOKIE = "gfx_session";
 const FREE_MAIL = ["gmail.com", "yahoo.com", "yahoo.co.in", "outlook.com", "hotmail.com", "live.com", "icloud.com", "rediffmail.com", "proton.me", "protonmail.com"];
 
-function secret() {
-  const s = process.env.SESSION_SECRET;
-  if (!s || s.length < 32) throw new Error("SESSION_SECRET is not set");
-  return new TextEncoder().encode(s);
+async function secret() {
+  return new TextEncoder().encode(await appSecret("session_secret"));
 }
 
 export interface SessionUser {
@@ -34,7 +33,7 @@ export async function startSession(userId: string) {
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime("7d")
-    .sign(secret());
+    .sign(await secret());
   (await cookies()).set(COOKIE, token, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: 7 * 24 * 3600 });
 }
 
@@ -46,7 +45,7 @@ export async function currentUser(): Promise<SessionUser | null> {
   const token = (await cookies()).get(COOKIE)?.value;
   if (!token) return null;
   try {
-    const { payload } = await jwtVerify(token, secret());
+    const { payload } = await jwtVerify(token, await secret());
     if (!payload.sub || !ObjectId.isValid(payload.sub)) return null;
     const u = await (await db()).collection("users").findOne({ _id: new ObjectId(payload.sub) });
     if (!u || u.status === "suspended") return null;
