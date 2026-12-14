@@ -234,7 +234,7 @@ export function bandForLine(
     case "inverter": {
       const band = inverterBand(line, kw, library, asOf);
       if (!band) return { band: null, qty: null, note: "Inverter size missing." };
-      if (band.unit === "per_kw") return { band, qty: kw, note: "Inverter size not stated, so it is compared per kW of the system." };
+      if (band.unit === "per_kw") return { band, qty: kw, note: line.inverterKw ? "No online price near this inverter size yet, so it is compared per kW of the system." : "Inverter size not stated, so it is compared per kW of the system." };
       return { band, qty: line.quantity && line.quantity > 0 ? line.quantity : 1, note: "" };
     }
     case "dc_cable":
@@ -242,7 +242,7 @@ export function bandForLine(
       const band = cableBand(line, kw, library, asOf);
       if (!band) return { band: null, qty: null, note: "Cable size, length or system size missing." };
       if (band.unit === "per_m") return { band, qty: line.cableMetres ?? null, note: "" };
-      return { band, qty: kw, note: "Cable size or length missing, so it is compared per kW of the system." };
+      return { band, qty: kw, note: line.cableMaterial === "aluminium" ? "No aluminium price in the library yet, so it is compared per kW of the system." : "Cable size or length missing, so it is compared per kW of the system." };
     }
     case "net_metering":
       return { band: null, qty: null, note: "Net metering fees are set by the DISCOM. Check against the DISCOM's fee schedule." };
