@@ -10,6 +10,9 @@ import type { ExtractedPi } from "@/lib/types.ts";
 import { normaliseBrand } from "@/lib/parts.ts";
 import { APP_VERSION } from "@/lib/version.ts";
 import { pickModel } from "@/lib/model.ts";
+import { deriveSpec, segmentKey } from "@/lib/system.ts";
+import { findPeers } from "@/lib/peers.ts";
+import type { SystemSpec } from "@/lib/types.ts";
 
 export const maxDuration = 300;
 
@@ -69,7 +72,13 @@ export async function POST(req: Request) {
   const subsidy = num(form!.get("subsidy"));
 
   const library = await loadLibrary(d);
-  const verdict = buildVerdict(pi, library, { loanAmount, subsidy, asOf: new Date() });
+  // What the credit manager typed counts as their answer, ahead of what the AI read.
+  const userSpec: Partial<SystemSpec> = {};
+  if (kw) userSpec.systemKw = kw;
+  if (state) userSpec.state = state;
+  if (dcr === "yes" || dcr === "no") userSpec.panelDcr = dcr === "yes";
+  const peers = await findPeers(d, deriveSpec(pi, userSpec).spec);
+  const verdict = buildVerdict(pi, library, { loanAmount, subsidy, asOf: new Date(), spec: userSpec, peers });
 
   const now = new Date();
   const checkId = new ObjectId();
@@ -106,6 +115,7 @@ export async function POST(req: Request) {
     audit: { appVersion: APP_VERSION, commit: process.env.VERCEL_GIT_COMMIT_SHA ?? null, model: pickModel("pi").name, libraryPoints: library.length, sourcesUsed: usedSources },
     expiresAt: new Date(now.getTime() + retentionDays * 86400000),
     inputs: { systemKw: kw, state: state || null, dcr: dcr ?? null, loanAmount, subsidy }, ms: Date.now() - started,
+    userSpec, split: {}, segment: segmentKey(verdict.spec), systemPerKw: verdict.system?.piPerKw ?? null,
   });
   // The PI price database: line prices by installer and state, with no customer details.
   const rows = verdict.lines.map((j) => ({

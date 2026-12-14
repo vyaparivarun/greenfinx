@@ -11,8 +11,15 @@ type Verdict = {
   differenceExGst: number; differencePct: number; confidence: string; judgedShare: number;
   marginCheck: null | { piGrandTotal: number; loanAmount: number; loanAssumed: boolean; fairCostInclGst: number; bankShareOfRealCost: number; customerStakeClaimed: number; customerStakeReal: number; subsidy: number | null };
   lines: JLine[]; flags: { code: string; severity: string; message: string }[];
+  basis?: "lines" | "system"; itemised?: boolean; spec?: Spec; specSource?: Partial<Record<keyof Spec, "pi" | "user" | "derived">>;
+  missing?: { key: string; label: string; why: string; required: boolean }[];
+  system?: SysCheck | null;
 };
-type Check = { id: string; header: Record<string, unknown>; readNotes: string[]; verdict: Verdict; createdAt: string; fileName?: string; sample?: boolean; prefilled?: boolean; audit?: { appVersion: string; sourcesUsed: Src[] } | null; expiresAt?: string | null; installerHistory?: { checks: number; avgDifferencePct: number; inflated: number } | null };
+type Spec = { systemKw: number | null; customerType: string | null; state: string | null; panelMake: string | null; panelWp: number | null; panelCount: number | null; panelDcr: boolean | null; panelTech: string | null; inverterMake: string | null; inverterType: string | null; inverterKw: number | null; structureType: string | null; batteryKwh: number | null };
+type Part = { part: string; label: string; perKw: [number, number, number]; fair: [number, number, number]; piAmount: number | null; status: string; basis: string; assumed: string[]; sources: Src[] };
+type SysCheck = { kw: number; piPerKw: number; fairPerKw: [number, number, number]; fairTotal: [number, number, number]; parts: Part[]; status: string; assumed: string[]; peers: { count: number; medianPerKw: number; segment: string } | null };
+type Split = Partial<Record<"panels" | "inverter" | "structure" | "bos" | "installation" | "battery", number>>;
+type Check = { id: string; header: Record<string, unknown>; readNotes: string[]; verdict: Verdict; createdAt: string; fileName?: string; sample?: boolean; prefilled?: boolean; sampleKind?: string; file?: string; split?: Split; audit?: { appVersion: string; sourcesUsed: Src[] } | null; expiresAt?: string | null; installerHistory?: { checks: number; avgDifferencePct: number; inflated: number } | null };
 type HistRow = { id: string; fileName: string; createdAt: string; header?: { epcName?: string; systemKw?: number; state?: string }; verdict?: { label: string; headline: string } };
 type View = "check" | "history" | "prices" | "admin";
 
@@ -73,7 +80,7 @@ export default function Home() {
       </header>
       {user === undefined ? <div className="page"><p className="muted">Loading…</p></div>
         : user ? <App user={user} view={view} setView={setView} />
-        : example ? <div className="page"><Result c={example} admin={false} readOnly onBack={() => setExample(null)} onDeleted={() => setExample(null)} /></div>
+        : example ? <div className="page"><Result c={example} admin={false} readOnly onBack={() => setExample(null)} onDeleted={() => setExample(null)} onUpdated={setExample} /></div>
         : <Landing onSignedIn={refresh} onExample={setExample} />}
     </>
   );
@@ -94,7 +101,7 @@ function Mark() {
 function Landing({ onSignedIn, onExample }: { onSignedIn: () => void; onExample: (c: Check) => void }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const showExample = () => { setBusy(true); setErr(""); api<Check>("/api/sample").then((c) => { onExample(c); window.scrollTo(0, 0); }).catch((e) => setErr(e.message)).finally(() => setBusy(false)); };
+  const showExample = (kind: "itemised" | "lump") => { setBusy(true); setErr(""); api<Check>(`/api/sample?kind=${kind}`).then((c) => { onExample(c); window.scrollTo(0, 0); }).catch((e) => setErr(e.message)).finally(() => setBusy(false)); };
   return (
     <div className="landing">
       <section className="hero">
@@ -106,7 +113,8 @@ function Landing({ onSignedIn, onExample }: { onSignedIn: () => void; onExample:
         </div>
         <div>
           <ExampleReport />
-          <p className="center small" style={{ marginTop: 14 }}><button className="link" disabled={busy} onClick={showExample}>{busy ? "Opening…" : "Open the full example report →"}</button></p>
+          <p className="center small" style={{ marginTop: 14 }}><button className="link" disabled={busy} onClick={() => showExample("itemised")}>{busy ? "Opening…" : "Open the full example report →"}</button></p>
+          <p className="center small muted">Most PIs give one lump sum? <button className="link" disabled={busy} onClick={() => showExample("lump")}>See how those are checked</button></p>
           {err && <div className="alert">{err}</div>}
         </div>
       </section>
@@ -238,7 +246,7 @@ function App({ user, view, setView }: { user: User; view: View; setView: (v: Vie
   return (
     <div className="page">
       {view === "check" && (check
-        ? <Result c={check} admin={user.role === "admin"} onBack={() => setCheck(null)} onDeleted={() => { setCheck(null); loadHist(); }} />
+        ? <Result c={check} admin={user.role === "admin"} onBack={() => setCheck(null)} onDeleted={() => { setCheck(null); loadHist(); }} onUpdated={(c) => { setCheck(c); loadHist(); }} />
         : <NewCheck firstName={user.name.split(" ")[0]} onDone={(c) => { setCheck(c); loadHist(); window.scrollTo(0, 0); }} recent={hist.slice(0, 4)} open={open} showAll={() => setView("history")} />)}
       {view === "history" && <History rows={hist} open={open} />}
       {view === "prices" && <Library />}
@@ -273,7 +281,7 @@ function NewCheck({ firstName, onDone, recent, open, showAll }: { firstName: str
     const timer = setInterval(() => setStep((s) => Math.min(s + 1, 2)), kind === "sample" ? 900 : 8000);
     try {
       let c: Check;
-      if (kind === "sample") c = await api<Check>("/api/sample");
+      if (kind === "sample") c = await api<Check>("/api/sample?kind=lump");
       else {
         const fd = new FormData();
         fd.append("file", file!);
@@ -342,7 +350,7 @@ function NewCheck({ firstName, onDone, recent, open, showAll }: { firstName: str
           <button className="primary wide" disabled={!file} onClick={() => run("check")}>Check this PI</button>
           {err && <div className="alert">{err}</div>}
         </div>
-        <p className="muted small center">No PI at hand? <button className="link" onClick={() => run("sample")}>Try a sample PI</button> (<a href="/sample-pi.pdf" target="_blank" rel="noreferrer">see the file</a>)</p>
+        <p className="muted small center">No PI at hand? <button className="link" onClick={() => run("sample")}>Try a sample PI</button> (<a href="/sample-pi-lumpsum.pdf" target="_blank" rel="noreferrer">see the file</a>)</p>
       </div>
 
       <aside className="side">
@@ -391,6 +399,9 @@ function askList(v: Verdict): string[] {
       ? `${j.line.description}: quoted at ${rate(per)}${unit} against a typical ${rate(j.band.typical)}${unit}. Ask for the supplier invoice or a revised rate.`
       : `${j.line.description}: ${inr(j.overBy)} above a typical price. Ask for the supplier invoice or a revised rate.`);
   }
+  for (const p of v.system?.parts ?? []) {
+    if (p.status === "high" && p.piAmount != null) asks.push(`${p.label}: ${inr(p.piAmount)} against a fair ${inr(p.fair[0])} to ${inr(p.fair[2])} for this system. Ask for the supplier invoice or a revised rate.`);
+  }
   for (const f of v.flags) asks.push(f.message);
   return asks;
 }
@@ -403,11 +414,19 @@ function verdictLine(v: Verdict): string {
   return `The loan of ${lakh(m.loanAmount)}${m.loanAssumed ? " (80% of the PI)" : ""} covers ${share}% of the real cost. The customer's real stake is about ${lakh(m.customerStakeReal)}.`;
 }
 
-function Result({ c, admin, onBack, onDeleted, readOnly }: { c: Check; admin: boolean; onBack: () => void; onDeleted: () => void; readOnly?: boolean }) {
+function Result({ c, admin, onBack, onDeleted, onUpdated, readOnly }: { c: Check; admin: boolean; onBack: () => void; onDeleted: () => void; onUpdated: (c: Check) => void; readOnly?: boolean }) {
   const v = c.verdict;
   const m = v.marginCheck;
   const asks = askList(v);
-  const big = v.label === "inflated" ? `${lakh(v.differenceExGst)} over a fair price` : v.label === "below_market" ? `${lakh(-v.differenceExGst)} under a fair price` : v.label === "fair" ? "In line with the market" : "Not enough to judge";
+  const sys = v.system ?? null;
+  const [editing, setEditing] = useState(false);
+  const required = (v.missing ?? []).filter((x) => x.required);
+  const helpful = (v.missing ?? []).filter((x) => !x.required);
+  const big = v.label === "inflated"
+    ? (sys && sys.assumed.length && v.basis === "system" ? `${inr(sys.piPerKw)}/kW is too high` : `${lakh(v.differenceExGst)} over a fair price`)
+    : v.label === "below_market" ? `${lakh(-v.differenceExGst)} under a fair price`
+    : v.label === "fair" ? "In line with the market"
+    : sys ? "Depends on missing details" : "Not enough to judge";
   const meta = [c.header.epcName ? String(c.header.epcName) : "Installer not named", c.header.systemKw ? `${c.header.systemKw} kW` : null, c.header.state ? String(c.header.state) : null, c.header.documentDate ? `PI dated ${c.header.documentDate}` : null].filter(Boolean).join(" · ");
 
   return (
@@ -417,7 +436,7 @@ function Result({ c, admin, onBack, onDeleted, readOnly }: { c: Check; admin: bo
         <button className="secondary" onClick={() => window.print()}>Download PDF</button>
       </div>
 
-      {c.sample && <div className="note">{readOnly ? "Example report on a made-up 50 kW quote (" : "This is the sample PI, a made-up quote ("}<a href="/sample-pi.pdf" target="_blank" rel="noreferrer">see the PI</a>).{readOnly ? " Sign in to check your own PIs." : ""}{c.prefilled ? " Its lines were typed in by hand because the AI reader isn't connected yet; the prices, flags and verdict ran for real." : ""}</div>}
+      {c.sample && <div className="note">{readOnly ? "Example report on a made-up quote (" : "This is a sample PI, a made-up quote ("}<a href={c.file ?? "/sample-pi.pdf"} target="_blank" rel="noreferrer">see the PI</a>).{readOnly ? " Sign in to check your own PIs." : ""}{c.prefilled ? " Its lines were typed in by hand because the AI reader isn't connected yet; the prices, flags and verdict ran for real." : ""}</div>}
 
       <section className={"verdict " + v.label}>
         <div className="verdict-top">
@@ -425,16 +444,35 @@ function Result({ c, admin, onBack, onDeleted, readOnly }: { c: Check; admin: bo
           <span className="muted small">Confidence {v.confidence} · {Math.round(v.judgedShare * 100)}% of the PI&apos;s value priced</span>
         </div>
         <div className="verdict-big">{big}</div>
-        {v.label !== "cant_tell" && <p className="verdict-sub">{Math.abs(Math.round(v.differencePct * 100))}% {v.differenceExGst >= 0 ? "above" : "below"} market, before GST. {verdictLine(v)}</p>}
+        {v.label === "cant_tell" ? <p className="verdict-sub">{v.headline}</p>
+          : sys && sys.assumed.length && v.basis === "system" ? <p className="verdict-sub">{v.headline}</p>
+          : <p className="verdict-sub">{Math.abs(Math.round(v.differencePct * 100))}% {v.differenceExGst >= 0 ? "above" : "below"} market, before GST. {verdictLine(v)}</p>}
         <p className="muted small">{meta}</p>
       </section>
 
       <div className="kpis">
         <div><span>PI total, before GST</span><b>{inr(v.piTotalExGst)}</b></div>
-        <div><span>Fair estimate</span><b>{inr(v.fairTotalExGst)}</b><em>{inr(v.fairRangeExGst[0])} to {inr(v.fairRangeExGst[1])}</em></div>
+        {sys ? <div><span>Price per kW, before GST</span><b className={sys.status === "high" ? "bad" : ""}>{inr(sys.piPerKw)}</b><em>fair {inr(sys.fairPerKw[0])} to {inr(sys.fairPerKw[2])}</em></div>
+          : <div><span>Fair estimate</span><b>{inr(v.fairTotalExGst)}</b><em>{inr(v.fairRangeExGst[0])} to {inr(v.fairRangeExGst[1])}</em></div>}
         {m && <div><span>Loan covers</span><b className={m.bankShareOfRealCost >= 1 ? "bad" : ""}>{Math.round(m.bankShareOfRealCost * 100)}%</b><em>of the real cost</em></div>}
         {m && <div><span>Customer&apos;s real stake</span><b className={m.customerStakeReal <= 0 ? "bad" : ""}>{inr(m.customerStakeReal)}</b><em>not {inr(m.customerStakeClaimed)}</em></div>}
       </div>
+
+      {(v.missing?.length ?? 0) > 0 && !editing && (
+        <section className="panel gaps no-print">
+          <div className="row">
+            <h2>{required.length ? `${required.length} detail${required.length > 1 ? "s" : ""} the PI leaves out` : "Make this check sharper"}</h2>
+            {(!readOnly || c.sample) && <button className="primary" onClick={() => setEditing(true)}>Fill in the details</button>}
+          </div>
+          <ul className="gap-list">
+            {[...required, ...helpful].map((x) => <li key={x.key} className={x.required ? "req" : ""}><b>{x.label}</b><span className="muted">{x.why}</span></li>)}
+          </ul>
+          <p className="muted small">{c.sample ? "Try filling them in to see the check change. Nothing is saved." : "Take them from the loan file, or ask the installer. It takes about a minute."}</p>
+        </section>
+      )}
+      {editing && <DetailsForm c={c} onCancel={() => setEditing(false)} onSaved={(n) => { setEditing(false); onUpdated(n); }} />}
+
+      {sys && <SystemPanel sys={sys} itemised={!!v.itemised} />}
 
       {asks.length > 0 && (
         <section className="panel">
@@ -447,12 +485,13 @@ function Result({ c, admin, onBack, onDeleted, readOnly }: { c: Check; admin: bo
       {m?.subsidy ? <div className="note">A subsidy of {inr(m.subsidy)} is expected. Under PM Surya Ghar it reaches the loan account after commissioning, so it doesn&apos;t change the fair cost.</div> : null}
 
       <section className="panel">
-        <div className="row"><h2>Line by line</h2><div className="legend"><span className="band-key" /> fair range <span className="pin-key" /> price in the PI</div></div>
+        <div className="row"><h2>{v.itemised ? "Line by line" : "What the PI lists"}</h2><div className="legend"><span className="band-key" /> fair range <span className="pin-key" /> price in the PI</div></div>
         <div className="lines">
           {v.lines.map((j, i) => <LineRow key={i} j={j} />)}
         </div>
       </section>
 
+      {!readOnly && !editing && (v.missing?.length ?? 0) === 0 && !c.sample && <div className="note no-print">All the key details are in. <button className="link" onClick={() => setEditing(true)}>Change the details</button></div>}
       {!readOnly && <section className="panel no-print">
         <Feedback id={c.id} sample={!!c.sample} />
         {!c.sample && (
@@ -469,6 +508,162 @@ function Result({ c, admin, onBack, onDeleted, readOnly }: { c: Check; admin: bo
         {c.audit ? ` Check ${c.id}, version ${c.audit.appVersion}, run ${new Date(c.createdAt).toLocaleString("en-IN")}${c.expiresAt ? `, kept until ${new Date(c.expiresAt).toLocaleDateString("en-IN")}` : ""}.` : ""}
       </p>
     </div>
+  );
+}
+
+
+const CUSTOMER_OPTS: [string, string][] = [["home", "Home"], ["housing_society", "Housing society"], ["commercial", "Shop or office"], ["industrial", "Factory"], ["institution", "School or hospital"]];
+const INVERTER_OPTS: [string, string][] = [["string", "String inverter"], ["optimiser", "With optimisers (e.g. SolarEdge)"], ["micro", "Micro-inverters (e.g. Enphase)"], ["hybrid", "Hybrid, with battery"]];
+const STRUCTURE_OPTS: [string, string][] = [["standard", "Standard on the roof"], ["elevated", "Elevated"], ["metal_shed", "On a metal shed roof"], ["ground", "On the ground"], ["carport", "Carport"]];
+const PANEL_MAKES = ["Adani", "Waaree", "Premier Energies", "Vikram Solar", "Tata Power Solar", "Renewsys", "Saatvik", "Goldi", "Rayzon", "Emmvee", "Loom Solar", "Luminous", "Havells"];
+const INVERTER_MAKES = ["Sungrow", "GoodWe", "Growatt", "Solis", "Huawei", "SolarEdge", "Enphase", "Polycab", "Luminous", "Havells", "Fronius", "SMA", "Deye"];
+const SPLIT_LABEL: [keyof Split, string][] = [["panels", "Solar panels"], ["inverter", "Inverter"], ["structure", "Mounting structure"], ["bos", "Cables, boards and earthing"], ["installation", "Installation and approvals"], ["battery", "Battery"]];
+
+function SystemPanel({ sys, itemised }: { sys: SysCheck; itemised: boolean }) {
+  const scale = Math.max(...sys.parts.map((p) => Math.max(p.fair[2], p.piAmount ?? 0))) * 1.1 || 1;
+  const pct = (n: number) => `${Math.min(100, (n / scale) * 100)}%`;
+  const anyAmounts = sys.parts.some((p) => p.piAmount != null);
+  return (
+    <section className="panel">
+      <div className="row"><h2>The whole system, priced per kW</h2><div className="legend"><span className="band-key" /> fair range {anyAmounts && <><span className="pin-key" /> price in the PI</>}</div></div>
+      <div className="perkw">
+        <div className="perkw-scale">
+          <span className="band" style={{ left: `${(sys.fairPerKw[0] / (Math.max(sys.fairPerKw[2], sys.piPerKw) * 1.15)) * 100}%`, width: `${((sys.fairPerKw[2] - sys.fairPerKw[0]) / (Math.max(sys.fairPerKw[2], sys.piPerKw) * 1.15)) * 100}%` }} />
+          <span className={"pin " + (sys.status === "high" ? "high" : sys.status === "low" ? "low" : "fair")} style={{ left: `${(sys.piPerKw / (Math.max(sys.fairPerKw[2], sys.piPerKw) * 1.15)) * 100}%` }} />
+        </div>
+        <p className="small">This PI: <b>{inr(sys.piPerKw)}/kW</b> for {sys.kw} kW. A fair price for this setup: {inr(sys.fairPerKw[0])} to {inr(sys.fairPerKw[2])}/kW, typically {inr(sys.fairPerKw[1])}.</p>
+        {sys.peers ? <p className="small">Similar PIs checked so far ({sys.peers.segment}): median <b>{inr(sys.peers.medianPerKw)}/kW</b> across {sys.peers.count}.</p>
+          : <p className="muted small">Comparison with similar PIs starts once three of the same kind and size have been checked.</p>}
+        {sys.assumed.length > 0 && <p className="muted small">The range is wide because the PI doesn&apos;t give the {sys.assumed.join(", ")}.</p>}
+      </div>
+      <h3 style={{ marginTop: 18 }}>{anyAmounts ? "By part" : "What a fair system of this kind is made of"}</h3>
+      <div className="lines">
+        {sys.parts.map((p) => <PartRow key={p.part} p={p} pct={pct} />)}
+      </div>
+      {!anyAmounts && !itemised && <p className="muted small" style={{ marginTop: 10 }}>The PI gives one amount for all the material, so no single part can be checked yet. Adding the price of each part shows which one is inflated.</p>}
+    </section>
+  );
+}
+
+function PartRow({ p, pct }: { p: Part; pct: (n: number) => string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={"line " + p.status}>
+      <button className="line-main" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <span className="line-name"><b>{p.label}</b>{p.assumed.length ? <span className="muted small">depends on the {p.assumed.join(", ")}</span> : null}</span>
+        <span className="line-bar"><span className="bar"><span className="band" style={{ left: pct(p.fair[0]), width: `calc(${pct(p.fair[2])} - ${pct(p.fair[0])})` }} />{p.piAmount != null && <span className={"pin " + p.status} style={{ left: pct(p.piAmount) }} />}</span></span>
+        <span className="line-amt">{p.piAmount != null ? <b>{inr(p.piAmount)}</b> : <b className="muted">Not split</b>}<span className="muted small">fair {lakh(p.fair[0])}–{lakh(p.fair[2])}</span></span>
+        <span className={"chip " + p.status}>{p.piAmount != null ? statusLabel[p.status] : "–"}</span>
+      </button>
+      {open && (
+        <div className="line-more">
+          <p>Fair price per kW of system: {inr(p.perKw[0])} to {inr(p.perKw[2])}, typically {inr(p.perKw[1])}, including the installer&apos;s margin.</p>
+          <p>{p.basis}.</p>
+          <p className="muted">Sources: {p.sources.map((s, k) => <span key={k}>{s.url ? <a href={s.url} target="_blank" rel="noreferrer">{s.name}</a> : s.name} ({s.observedAt}){k < p.sources.length - 1 ? ", " : ""}</span>)}</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Chips({ value, options, onChange, notSure = true }: { value: string | null; options: [string, string][]; onChange: (v: string | null) => void; notSure?: boolean }) {
+  return (
+    <div className="chips">
+      {options.map(([k, label]) => <button type="button" key={k} className={"chipbtn" + (value === k ? " on" : "")} onClick={() => onChange(k)}>{label}</button>)}
+      {notSure && <button type="button" className={"chipbtn" + (value === null ? " on" : "")} onClick={() => onChange(null)}>Not sure</button>}
+    </div>
+  );
+}
+
+function DetailsForm({ c, onCancel, onSaved }: { c: Check; onCancel: () => void; onSaved: (c: Check) => void }) {
+  const v = c.verdict;
+  const s0 = v.spec as Spec;
+  const src = v.specSource ?? {};
+  const [f, setF] = useState({
+    systemKw: s0?.systemKw ? String(s0.systemKw) : "",
+    customerType: s0?.customerType ?? null as string | null,
+    panelMake: s0?.panelMake ?? "", panelWp: s0?.panelWp ? String(s0.panelWp) : "",
+    panelDcr: s0?.panelDcr === true ? "dcr" : s0?.panelDcr === false ? "ndcr" : null as string | null,
+    inverterMake: s0?.inverterMake ?? "", inverterType: s0?.inverterType ?? null as string | null,
+    structureType: s0?.structureType ?? null as string | null,
+    battery: s0?.batteryKwh ? "yes" : s0?.batteryKwh === 0 ? "no" : null as string | null,
+    batteryKwh: s0?.batteryKwh ? String(s0.batteryKwh) : "",
+  });
+  const [split, setSplit] = useState<Record<string, string>>(Object.fromEntries(Object.entries(c.split ?? {}).map(([k, n]) => [k, String(n)])));
+  const [showSplit, setShowSplit] = useState(Object.keys(c.split ?? {}).length > 0);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const missingKeys = new Set((v.missing ?? []).map((m) => m.key));
+  const tag = (k: keyof Spec) => (src[k] === "pi" ? <span className="from">from the PI</span> : src[k] === "derived" ? <span className="from">worked out</span> : missingKeys.has(k) ? <span className="need">needed</span> : null);
+  const toNum = (x: string) => Number(x.replace(/[,₹\s]/g, ""));
+  const splitTotal = SPLIT_LABEL.reduce((t, [k]) => t + (toNum(split[k] ?? "") || 0), 0);
+  const piTotal = v.piTotalExGst;
+
+  async function save() {
+    setBusy(true); setErr("");
+    const spec: Record<string, unknown> = {
+      systemKw: f.systemKw || undefined, customerType: f.customerType ?? undefined,
+      panelMake: f.panelMake || undefined, panelWp: f.panelWp || undefined,
+      panelDcr: f.panelDcr === "dcr" ? true : f.panelDcr === "ndcr" ? false : undefined,
+      inverterMake: f.inverterMake || undefined, inverterType: f.inverterType ?? undefined,
+      structureType: f.structureType ?? undefined,
+      batteryKwh: f.battery === "no" ? 0 : f.battery === "yes" && f.batteryKwh ? f.batteryKwh : undefined,
+    };
+    const body = JSON.stringify({ spec, split: showSplit ? split : {}, kind: c.sampleKind });
+    try {
+      const n = c.sample
+        ? await api<Check>("/api/sample", { method: "POST", headers: { "content-type": "application/json" }, body })
+        : await api<Check>(`/api/check/${c.id}/details`, { method: "POST", headers: { "content-type": "application/json" }, body });
+      onSaved(n);
+    } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
+  }
+
+  return (
+    <section className="panel form no-print">
+      <h2>Fill in what the PI leaves out</h2>
+      <p className="muted small">Anything you&apos;re not sure of can stay as it is. The check uses a wider price range for it.</p>
+
+      <div className="q"><div className="q-label">System size (kW) {tag("systemKw")}</div><input inputMode="decimal" value={f.systemKw} onChange={(e) => setF({ ...f, systemKw: e.target.value })} placeholder="e.g. 50" style={{ maxWidth: 200 }} /></div>
+      <div className="q"><div className="q-label">Kind of site {tag("customerType")}</div><Chips value={f.customerType} options={CUSTOMER_OPTS} onChange={(x) => setF({ ...f, customerType: x })} /></div>
+      <div className="q"><div className="q-label">Panels {tag("panelDcr")}</div>
+        <Chips value={f.panelDcr} options={[["dcr", "DCR (made in India cells)"], ["ndcr", "Non-DCR"]]} onChange={(x) => setF({ ...f, panelDcr: x })} />
+        <div className="two">
+          <label>Make {tag("panelMake")}<input list="panel-makes" value={f.panelMake} onChange={(e) => setF({ ...f, panelMake: e.target.value })} placeholder="e.g. Waaree" /></label>
+          <label>Watts per panel {tag("panelWp")}<input inputMode="numeric" value={f.panelWp} onChange={(e) => setF({ ...f, panelWp: e.target.value })} placeholder="e.g. 580" /></label>
+        </div>
+        <datalist id="panel-makes">{PANEL_MAKES.map((m) => <option key={m} value={m} />)}</datalist>
+      </div>
+      <div className="q"><div className="q-label">Inverter {tag("inverterType")}</div>
+        <Chips value={f.inverterType} options={INVERTER_OPTS} onChange={(x) => setF({ ...f, inverterType: x })} />
+        <div className="two"><label>Make {tag("inverterMake")}<input list="inv-makes" value={f.inverterMake} onChange={(e) => setF({ ...f, inverterMake: e.target.value })} placeholder="e.g. Sungrow" /></label></div>
+        <datalist id="inv-makes">{INVERTER_MAKES.map((m) => <option key={m} value={m} />)}</datalist>
+      </div>
+      <div className="q"><div className="q-label">Mounting structure {tag("structureType")}</div><Chips value={f.structureType} options={STRUCTURE_OPTS} onChange={(x) => setF({ ...f, structureType: x })} /></div>
+      <div className="q"><div className="q-label">Battery {tag("batteryKwh")}</div>
+        <Chips value={f.battery} options={[["no", "No battery"], ["yes", "Yes"]]} onChange={(x) => setF({ ...f, battery: x })} />
+        {f.battery === "yes" && <div className="two"><label>Battery size (kWh)<input inputMode="decimal" value={f.batteryKwh} onChange={(e) => setF({ ...f, batteryKwh: e.target.value })} /></label></div>}
+      </div>
+
+      {!v.itemised && (
+        <div className="q">
+          <button type="button" className="disclose" onClick={() => setShowSplit(!showSplit)} aria-expanded={showSplit}>{showSplit ? "−" : "+"} Split the price by part <span className="muted">(optional, from the installer)</span></button>
+          {showSplit && (
+            <>
+              <div className="fields">
+                {SPLIT_LABEL.map(([k, label]) => <label key={k}>{label} (₹ before GST)<input inputMode="numeric" value={split[k] ?? ""} onChange={(e) => setSplit({ ...split, [k]: e.target.value })} /></label>)}
+              </div>
+              <p className={"small " + (splitTotal && Math.abs(splitTotal - piTotal) > piTotal * 0.02 ? "warn" : "muted")}>Parts add up to {inr(splitTotal)} of the PI&apos;s {inr(piTotal)} before GST.</p>
+            </>
+          )}
+        </div>
+      )}
+
+      <div className="row" style={{ justifyContent: "flex-start", marginTop: 8 }}>
+        <button className="primary" disabled={busy} onClick={save}>{busy ? "Checking again…" : "Check again with these details"}</button>
+        <button className="link" onClick={onCancel}>Cancel</button>
+      </div>
+      {err && <div className="alert">{err}</div>}
+    </section>
   );
 }
 

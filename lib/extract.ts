@@ -12,7 +12,7 @@ const num = z.number().nullable();
 const lineSchema = z.object({
   description: z.string().describe("The line's own wording, shortened if long"),
   category: z.enum(CATEGORIES).describe(
-    "panel, inverter, structure (mounting structure), dc_cable, ac_cable, acdb_dcdb (ACDB, DCDB, junction boxes, combiner boxes), earthing, lightning_arrester, installation (labour, erection, commissioning), civil, net_metering, liaisoning (approvals, documentation), monitoring, transport, battery, misc_vague (lines that don't say what they cover, like 'other materials', 'accessories as per site'), other",
+    "system_supply (one lump-sum line for all the material of the whole system, like 'Material for solar power generation system' or 'Supply of solar system'), system_service (one lump-sum line for all the installation or services of the whole system), panel, inverter, structure (mounting structure), dc_cable, ac_cable, acdb_dcdb (ACDB, DCDB, junction boxes, combiner boxes), earthing, lightning_arrester, installation (labour, erection, commissioning), civil, net_metering, liaisoning (approvals, documentation), monitoring, transport, battery, misc_vague (lines that don't say what they cover, like 'other materials', 'accessories as per site'), other",
   ),
   brand: z.string().nullable(),
   model: z.string().nullable(),
@@ -45,6 +45,16 @@ const piSchema = z.object({
     totalGst: num,
     grandTotal: num,
     netMeteringIncluded: z.boolean().nullable(),
+    customerType: z.enum(["home", "housing_society", "commercial", "industrial", "institution"]).nullable().describe("Kind of site, only if clear from the document: a CHS or co-operative housing society is housing_society; a factory, plant or manufacturer is industrial; a shop, office or hotel is commercial; a school, hospital or temple is institution; a single house is home"),
+    panelMake: z.string().nullable().describe("Panel brand, often in a note like 'Panel Make - X'"),
+    panelWp: num.describe("Watt-peak of one panel, if stated anywhere"),
+    panelCount: num.describe("Number of panels, if stated"),
+    panelDcr: z.boolean().nullable().describe("true if DCR, false if non-DCR or NDCR, null if not stated"),
+    inverterMake: z.string().nullable().describe("Inverter brand, often in a note like 'Inverter Make - X'"),
+    inverterType: z.enum(["string", "optimiser", "micro", "hybrid", "central"]).nullable().describe("Only if stated or certain from the model: SolarEdge uses optimisers, Enphase is micro, hybrid means it charges a battery"),
+    inverterKw: num.describe("Total inverter AC kW, if stated"),
+    structureType: z.enum(["standard", "elevated", "ground", "carport", "metal_shed"]).nullable().describe("Only if stated: elevated or raised structure, ground mounted, carport, metal or tin shed roof, or standard roof structure"),
+    batteryKwh: num.describe("Battery storage in kWh, if any is included; null if not mentioned"),
   }),
   lines: z.array(lineSchema),
   readNotes: z.array(z.string()).describe("Short notes on anything hard to read or assumed"),
@@ -54,6 +64,8 @@ const SYSTEM = `You read solar Proforma Invoices (PIs), quotations and invoices 
 Return every priced line. Put amounts in rupees before GST. If the document only shows GST-inclusive amounts, convert them to before-GST using the GST rate shown, and say so in readNotes.
 Do not return any customer details: no customer name, address, phone, email, PAN, Aadhaar or account numbers.
 The document may be a scan, a phone photo, partly handwritten, or in Hindi or another Indian language. Read it as carefully as you can, write descriptions in English, and add a readNotes entry for any value you could not read clearly.
+Many PIs give only one or two lump-sum lines for the whole system (material and service). Return those as system_supply and system_service lines, and look for the system details in notes, the subject line or a technical annexure: project size, panel make and wattage, DCR or non-DCR, inverter make, structure and any battery.
+The system size is the total panel capacity in kW. Don't take a quantity of "1 KW" on a lump-sum line as the size; if no real size is written, use null.
 If a value is not on the document, use null. Never guess a brand, a DCR status or a size that isn't written.`;
 
 export async function readPi(file: { data: Uint8Array; mediaType: string; filename: string }, hints: string[] = []): Promise<ExtractedPi> {

@@ -34,6 +34,75 @@ export interface PiHeader {
   totalGst?: number | null;
   grandTotal?: number | null;
   netMeteringIncluded?: boolean | null;
+  // System details that lump-sum PIs often give only as a note ("Panel make - X").
+  customerType?: CustomerType | null;
+  panelMake?: string | null;
+  panelWp?: number | null;
+  panelCount?: number | null;
+  panelDcr?: boolean | null;
+  inverterMake?: string | null;
+  inverterType?: InverterType | null;
+  inverterKw?: number | null;
+  structureType?: StructureType | null;
+  batteryKwh?: number | null;
+}
+
+export type CustomerType = "home" | "housing_society" | "commercial" | "industrial" | "institution";
+export type InverterType = "string" | "optimiser" | "micro" | "hybrid" | "central";
+export type StructureType = "standard" | "elevated" | "ground" | "carport" | "metal_shed";
+
+// What the system is, pieced together from the PI and from what the credit manager filled in.
+export interface SystemSpec {
+  systemKw: number | null;
+  customerType: CustomerType | null;
+  state: string | null;
+  panelMake: string | null;
+  panelWp: number | null;
+  panelCount: number | null;
+  panelDcr: boolean | null;
+  panelTech: "topcon" | "perc" | "hjt" | "poly" | "unknown" | null;
+  inverterMake: string | null;
+  inverterType: InverterType | null;
+  inverterKw: number | null;
+  structureType: StructureType | null;
+  batteryKwh: number | null; // 0 = no battery
+}
+export type SpecKey = keyof SystemSpec;
+export type SpecSource = "pi" | "user" | "derived";
+
+// Amounts before GST that the credit manager split out of a lump sum.
+export const SPLIT_PARTS = ["panels", "inverter", "structure", "bos", "installation", "battery"] as const;
+export type SplitPart = (typeof SPLIT_PARTS)[number];
+export type Split = Partial<Record<SplitPart, number>>;
+
+export interface MissingItem {
+  key: SpecKey | "split";
+  label: string;
+  why: string;
+  required: boolean;
+}
+
+export interface PartCheck {
+  part: SplitPart;
+  label: string;
+  perKw: [number, number, number]; // low, typical, high, rupees per kW of system (battery: total rupees)
+  fair: [number, number, number]; // rupees for this system
+  piAmount: number | null; // from itemised lines or the split
+  status: "fair" | "high" | "low" | "cant_judge";
+  basis: string;
+  assumed: string[]; // details that were assumed because they aren't known
+  sources: { name: string; url?: string | null; observedAt: string }[];
+}
+
+export interface SystemCheck {
+  kw: number;
+  piPerKw: number; // PI total before GST per kW, battery included
+  fairPerKw: [number, number, number];
+  fairTotal: [number, number, number]; // whole system incl. battery, before GST
+  parts: PartCheck[];
+  status: "fair" | "high" | "low" | "depends";
+  assumed: string[];
+  peers: { count: number; medianPerKw: number; segment: string } | null;
 }
 
 export interface ExtractedPi {
@@ -115,6 +184,12 @@ export interface Verdict {
   marginCheck: MarginCheck | null;
   lines: JudgedLine[];
   flags: Flag[];
+  basis: "lines" | "system"; // what the headline rests on
+  itemised: boolean;
+  spec: SystemSpec;
+  specSource: Partial<Record<SpecKey, SpecSource>>;
+  missing: MissingItem[];
+  system: SystemCheck | null;
 }
 
 export interface MarginCheck {

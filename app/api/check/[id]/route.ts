@@ -10,7 +10,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
   if (!ObjectId.isValid(id)) return fail("Not found.", 404);
   const c = await (await db()).collection("checks").findOne({ _id: new ObjectId(id), userId: user.id });
   if (!c) return fail("Not found.", 404);
-  return json({ id, header: c.header, readNotes: c.readNotes, verdict: c.verdict, installerHistory: c.installerHistory ?? null, createdAt: c.createdAt, fileName: c.fileName, audit: c.audit ?? null, expiresAt: c.expiresAt ?? null });
+  return json({ id, header: c.header, readNotes: c.readNotes, verdict: c.verdict, installerHistory: c.installerHistory ?? null, createdAt: c.createdAt, fileName: c.fileName, audit: c.audit ?? null, expiresAt: c.expiresAt ?? null, split: c.split ?? {} });
 }
 
 // Deletes a check and the line prices saved from it.

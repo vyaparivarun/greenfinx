@@ -249,7 +249,10 @@ export function bandForLine(
     case "misc_vague":
       return { band: null, qty: null, note: "This line doesn't say what it covers. Ask the EPC for an itemised list." };
     case "battery":
-      return { band: null, qty: null, note: "Batteries aren't priced in this version." };
+      return { band: null, qty: null, note: "The battery is priced with the whole system, per kWh." };
+    case "system_supply":
+    case "system_service":
+      return { band: null, qty: null, note: "One amount for the whole system, so it is judged on price per kW." };
     case "other":
       return { band: null, qty: null, note: "Not a standard solar part, so it isn't priced." };
     default: {

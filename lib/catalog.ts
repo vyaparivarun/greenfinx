@@ -17,6 +17,8 @@ export const CATEGORIES = [
   "monitoring",
   "transport",
   "battery",
+  "system_supply",
+  "system_service",
   "misc_vague",
   "other",
 ] as const;
@@ -39,6 +41,8 @@ export const CATEGORY_LABEL: Record<Category, string> = {
   monitoring: "Monitoring",
   transport: "Transport",
   battery: "Battery",
+  system_supply: "Whole-system supply (lump sum)",
+  system_service: "Whole-system service (lump sum)",
   misc_vague: "Unexplained items",
   other: "Other",
 };
