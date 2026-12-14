@@ -1,25 +1,25 @@
 import { db } from "@/lib/db.ts";
 import { startSession } from "@/lib/auth.ts";
-import { verifyGoogleToken } from "@/lib/google.ts";
+import { verifyFirebaseToken } from "@/lib/firebase-auth.ts";
 import { fail, json } from "@/lib/http.ts";
 
 export async function POST(req: Request) {
   const body = await req.json().catch(() => null);
-  const credential = body && typeof body.credential === "string" ? body.credential : "";
-  if (!credential || credential.length > 4000) return fail("Sign-in didn't complete. Please try again.");
+  const idToken = body && typeof body.idToken === "string" ? body.idToken : "";
+  if (!idToken || idToken.length > 5000) return fail("Sign-in didn't complete. Please try again.");
   let p;
   try {
-    p = await verifyGoogleToken(credential);
+    p = await verifyFirebaseToken(idToken);
   } catch (e) {
-    console.error("google sign-in rejected", e instanceof Error ? e.message : e);
-    return fail("Google sign-in couldn't be confirmed. Please try again.", 401);
+    console.error("firebase sign-in rejected", e instanceof Error ? e.message : e);
+    return fail("Sign-in couldn't be confirmed. Please try again.", 401);
   }
   const users = (await db()).collection("users");
   const now = new Date();
   const res = await users.findOneAndUpdate(
     { email: p.email },
     {
-      $set: { name: p.name, picture: p.picture, googleSub: p.sub, lastLoginAt: now, status: "active" },
+      $set: { name: p.name, picture: p.picture, firebaseUid: p.uid, signInProvider: p.provider, lastLoginAt: now, status: "active" },
       $setOnInsert: { email: p.email, org: "", createdAt: now },
     },
     { upsert: true, returnDocument: "after" },

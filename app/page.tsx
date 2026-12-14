@@ -162,62 +162,49 @@ function ExampleReport() {
   );
 }
 
-let gisLoading: Promise<void> | null = null;
-function loadGis(): Promise<void> {
-  if (typeof window === "undefined") return Promise.resolve();
-  if ((window as unknown as { google?: unknown }).google) return Promise.resolve();
-  gisLoading ??= new Promise((resolve, reject) => {
-    const s = document.createElement("script");
-    s.src = "https://accounts.google.com/gsi/client";
-    s.async = true;
-    s.onload = () => resolve();
-    s.onerror = () => { gisLoading = null; reject(new Error("Google sign-in didn't load.")); };
-    document.head.appendChild(s);
-  });
-  return gisLoading;
-}
+type FirebaseCfg = { apiKey: string; authDomain: string; projectId: string; appId: string };
 
-type Gis = { accounts: { id: { initialize: (o: object) => void; renderButton: (el: HTMLElement, o: object) => void } } };
+const SIGNIN_ERRORS: Record<string, string> = {
+  "auth/popup-closed-by-user": "The sign-in window was closed before it finished.",
+  "auth/cancelled-popup-request": "The sign-in window was closed before it finished.",
+  "auth/popup-blocked": "Your browser blocked the sign-in window. Allow pop-ups for this site, or open it in Chrome or Safari.",
+  "auth/unauthorized-domain": "This site isn't on the sign-in list yet. In Firebase, add it under Authentication, then Settings, then Authorized domains.",
+  "auth/operation-not-allowed": "Google sign-in isn't switched on yet. In Firebase, turn it on under Authentication, then Sign-in method.",
+  "auth/network-request-failed": "The network dropped during sign-in. Please try again.",
+};
 
 function GoogleButton({ onSignedIn }: { onSignedIn: () => void }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [clientId, setClientId] = useState<string | null | undefined>(undefined);
+  const [cfg, setCfg] = useState<FirebaseCfg | null | undefined>(undefined);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => { api<{ googleClientId: string | null }>("/api/auth/config").then((d) => setClientId(d.googleClientId)).catch(() => setClientId(null)); }, []);
+  useEffect(() => { api<{ firebase: FirebaseCfg | null }>("/api/auth/config").then((d) => setCfg(d.firebase)).catch(() => setCfg(null)); }, []);
 
-  useEffect(() => {
-    if (!clientId || !ref.current) return;
-    let live = true;
-    loadGis().then(() => {
-      if (!live || !ref.current) return;
-      const g = (window as unknown as { google: Gis }).google;
-      g.accounts.id.initialize({
-        client_id: clientId,
-        callback: async (r: { credential: string }) => {
-          setBusy(true); setErr("");
-          try { await api("/api/auth/google", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ credential: r.credential }) }); onSignedIn(); }
-          catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
-        },
-      });
-      g.accounts.id.renderButton(ref.current, { theme: "filled_black", size: "large", shape: "pill", text: "continue_with", width: 300 });
-    }).catch((e) => setErr(e.message));
-    return () => { live = false; };
-  }, [clientId, onSignedIn]);
-
-  if (clientId === null) {
-    return (
-      <div className="gbtn-wrap">
-        <button className="gbtn-off" disabled><GoogleG /> Continue with Google</button>
-        <p className="fine">Google sign-in is being switched on for this site.</p>
-      </div>
-    );
+  async function signIn() {
+    if (!cfg) return;
+    setBusy(true); setErr("");
+    try {
+      const [{ initializeApp, getApps }, { getAuth, GoogleAuthProvider, signInWithPopup, signOut }] = await Promise.all([import("firebase/app"), import("firebase/auth")]);
+      const app = getApps()[0] ?? initializeApp(cfg);
+      const auth = getAuth(app);
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: "select_account" });
+      const cred = await signInWithPopup(auth, provider);
+      const idToken = await cred.user.getIdToken();
+      await api("/api/auth/firebase", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ idToken }) });
+      // The app keeps its own session from here, so the Firebase one isn't needed.
+      await signOut(auth).catch(() => {});
+      onSignedIn();
+    } catch (x) {
+      const code = (x as { code?: string }).code ?? "";
+      setErr(SIGNIN_ERRORS[code] ?? ((x as Error).message || "Sign-in didn't complete. Please try again."));
+    } finally { setBusy(false); }
   }
+
   return (
     <div className="gbtn-wrap">
-      <div ref={ref} className="gbtn" />
-      <p className="fine">{busy ? "Signing you in…" : "Test version: sign in with any Google account."}</p>
+      <button className="gbtn" disabled={!cfg || busy} onClick={signIn}><GoogleG /> {busy ? "Signing you in…" : "Continue with Google"}</button>
+      <p className="fine">{cfg === null ? "Sign-in is being switched on for this site." : "Test version: sign in with any Google account."}</p>
       {err && <div className="alert">{err}</div>}
     </div>
   );
