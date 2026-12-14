@@ -1,0 +1,91 @@
+import { ObjectId } from "mongodb";
+import { currentUser } from "@/lib/auth.ts";
+import { db, ensureIndexes } from "@/lib/db.ts";
+import { readPi } from "@/lib/extract.ts";
+import { loadLibrary } from "@/lib/library.ts";
+import { buildVerdict } from "@/lib/verdict.ts";
+import { fail, json } from "@/lib/http.ts";
+import type { ExtractedPi } from "@/lib/types.ts";
+
+export const maxDuration = 300;
+
+const TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp"];
+const MAX_BYTES = 4 * 1024 * 1024;
+
+function num(v: FormDataEntryValue | null): number | null {
+  if (typeof v !== "string" || !v.trim()) return null;
+  const n = Number(v.replace(/[,₹\s]/g, ""));
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+export async function POST(req: Request) {
+  const user = await currentUser();
+  if (!user) return fail("Please sign in.", 401);
+  const form = await req.formData().catch(() => null);
+  const file = form?.get("file");
+  if (!(file instanceof File)) return fail("Choose a PI file to upload.");
+  if (!TYPES.includes(file.type)) return fail("Upload a PDF, JPG, PNG or WEBP file.");
+  if (file.size > MAX_BYTES) return fail("The file is over 4 MB. Please upload a smaller copy.");
+
+  const d = await db();
+  await ensureIndexes(d);
+
+  // Hints for the reader: how earlier PIs named their lines ("the brain" learning from past uploads).
+  const hintRows = await d.collection("pi_lines").aggregate([
+    { $sort: { createdAt: -1 } }, { $limit: 400 },
+    { $group: { _id: { d: { $toLower: "$description" }, c: "$category" } } }, { $limit: 40 },
+  ]).toArray();
+  const hints = hintRows.map((r) => `"${r._id.d}" → ${r._id.c}`);
+
+  let pi: ExtractedPi;
+  const started = Date.now();
+  try {
+    pi = await readPi({ data: new Uint8Array(await file.arrayBuffer()), mediaType: file.type, filename: file.name.slice(0, 100) }, hints);
+  } catch (e) {
+    console.error("readPi failed", e);
+    return fail("We couldn't read this PI. Try a clearer copy or a PDF.", 422);
+  }
+  if (!pi.lines?.length) return fail("No priced lines were found in this file.", 422);
+
+  // What the credit manager typed wins over what the AI read.
+  const kw = num(form!.get("systemKw"));
+  const state = typeof form!.get("state") === "string" ? String(form!.get("state")).trim().slice(0, 40) : "";
+  const dcr = form!.get("dcr");
+  if (kw) pi.header.systemKw = kw;
+  if (state) pi.header.state = state;
+  if (dcr === "yes" || dcr === "no") pi.lines.forEach((l) => { if (l.category === "panel") l.dcr = dcr === "yes"; });
+  const loanAmount = num(form!.get("loanAmount"));
+
+  const library = await loadLibrary(d);
+  const verdict = buildVerdict(pi, library, { loanAmount, asOf: new Date() });
+
+  const checkId = new ObjectId();
+  const now = new Date();
+  await d.collection("checks").insertOne({
+    _id: checkId, userId: user.id, createdAt: now, fileName: file.name.slice(0, 100),
+    header: pi.header, readNotes: pi.readNotes ?? [], verdict, model: process.env.PI_MODEL || "anthropic/claude-sonnet-5.5",
+    inputs: { systemKw: kw, state: state || null, dcr: dcr ?? null, loanAmount }, ms: Date.now() - started,
+  });
+  // The PI price database: line prices by installer and state, with no customer details.
+  const rows = verdict.lines.map((j) => ({
+    checkId, createdAt: now, epcName: pi.header.epcName ?? null, epcGstin: pi.header.epcGstin ?? null,
+    state: pi.header.state ?? null, documentDate: pi.header.documentDate ?? null, systemKw: pi.header.systemKw ?? null,
+    category: j.line.category, description: j.line.description, brand: j.line.brand ?? null, model: j.line.model ?? null,
+    quantity: j.line.quantity ?? null, amount: j.line.amount, basisQty: j.basisQty, unit: j.band?.unit ?? null,
+    unitPrice: j.basisQty ? j.line.amount / j.basisQty : null, status: j.status,
+    panelWp: j.line.panelWp ?? null, panelTech: j.line.panelTech ?? null, dcr: j.line.dcr ?? null,
+    inverterKw: j.line.inverterKw ?? null, cableSqmm: j.line.cableSqmm ?? null,
+  }));
+  if (rows.length) await d.collection("pi_lines").insertMany(rows);
+
+  return json({ id: String(checkId), header: pi.header, readNotes: pi.readNotes ?? [], verdict, createdAt: now });
+}
+
+export async function GET() {
+  const user = await currentUser();
+  if (!user) return fail("Please sign in.", 401);
+  const rows = await (await db()).collection("checks")
+    .find({ userId: user.id }, { projection: { fileName: 1, createdAt: 1, "header.epcName": 1, "header.systemKw": 1, "header.state": 1, "verdict.label": 1, "verdict.headline": 1, "verdict.differencePct": 1 } })
+    .sort({ createdAt: -1 }).limit(50).toArray();
+  return json({ checks: rows.map((r) => ({ ...r, id: String(r._id), _id: undefined })) });
+}
