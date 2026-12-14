@@ -75,6 +75,7 @@ function SignIn({ onDone }: { onDone: (u: User) => void }) {
       <div className="card">
         <h1>Is this PI inflated?</h1>
         <p className="sub">Upload the PI an installer shared. Green Fin X reads every line, compares it with dated market prices, and shows how much of the bank&apos;s money covers the customer&apos;s 20%.</p>
+        <Sample />
       </div>
       <form className="card" onSubmit={submit} style={{ maxWidth: 460 }}>
         <div className="tabs">
@@ -259,7 +260,7 @@ function AddPrice() {
   );
 }
 
-function Result({ c, admin, onDeleted }: { c: Check; admin: boolean; onDeleted: () => void }) {
+function Result({ c, admin, onDeleted, sample }: { c: Check; admin: boolean; onDeleted: () => void; sample?: boolean }) {
   const v = c.verdict;
   const m = v.marginCheck;
   return (
@@ -314,11 +315,11 @@ function Result({ c, admin, onDeleted }: { c: Check; admin: boolean; onDeleted: 
       {c.readNotes?.length > 0 && <p className="small">Reading notes: {c.readNotes.join(" ")}</p>}
       <p className="small">Green Fin X advises the credit team. It does not approve or reject a loan. Prices are before GST unless stated.</p>
       {c.audit && <p className="small">Record: check {c.id}, tool version {c.audit.appVersion}, run {new Date(c.createdAt).toLocaleString("en-IN")}{c.expiresAt ? `, kept until ${new Date(c.expiresAt).toLocaleDateString("en-IN")}` : ""}.</p>}
-      <Feedback id={c.id} />
-      <div className="row no-print" style={{ marginTop: 10 }}>
+      {!sample && <Feedback id={c.id} />}
+      {!sample && <div className="row no-print" style={{ marginTop: 10 }}>
         {admin ? <TestCaseAdd id={c.id} /> : <span />}
         <button className="ghost" onClick={async () => { if (confirm("Delete this check and the line prices saved from it?")) { await api(`/api/check/${c.id}`, { method: "DELETE" }); onDeleted(); } }}>Delete this check</button>
-      </div>
+      </div>}
     </div>
   );
 }
@@ -373,6 +374,19 @@ function TestCaseAdd({ id }: { id: string }) {
       <input style={{ maxWidth: 220 }} inputMode="numeric" value={v} onChange={(e) => setV(e.target.value)} placeholder="Known fair cost before GST (₹)" />
       <button className="ghost" onClick={() => api<{ count: number }>("/api/admin/testcases", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ checkId: id, fairTotalExGst: Number(v.replace(/[,₹\s]/g, "")) }) }).then((d) => setMsg(`Added. Test set has ${d.count}.`)).catch((e) => setMsg(e.message))}>Add to test set</button>
       {msg && <span className="small">{msg}</span>}
+    </div>
+  );
+}
+
+function Sample() {
+  const [c, setC] = useState<Check | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  if (c) return <div style={{ marginTop: 12 }}><p className="small">Sample check on a made-up PI (<a href="/sample-pi.pdf" target="_blank">open the PI</a>):</p><Result c={c} admin={false} onDeleted={() => setC(null)} sample /></div>;
+  return (
+    <div className="no-print">
+      <button className="ghost" disabled={busy} onClick={() => { setBusy(true); setErr(""); api<Check>("/api/sample").then(setC).catch((e) => setErr(e.message)).finally(() => setBusy(false)); }}>{busy ? "Reading the sample PI…" : "See a sample check"}</button>
+      {err && <div className="err">{err}</div>}
     </div>
   );
 }
