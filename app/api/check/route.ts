@@ -50,6 +50,9 @@ export async function POST(req: Request) {
     pi = await readPi({ data: bytes, mediaType: file.type, filename: file.name.slice(0, 100) }, hints);
   } catch (e) {
     console.error("readPi failed", e);
+    const msg = e instanceof Error ? e.message : String(e);
+    if (/billing|credit card|api key|api_key|free tier|quota|permission|unauthori|forbidden|verification/i.test(msg))
+      return fail("The AI that reads PIs isn't connected yet, so this PI can't be read. Try the sample PI in the meantime.", 503);
     return fail("We couldn't read this PI. Try a clearer copy or a PDF.", 422);
   }
   if (!pi.lines?.length) return fail("No priced lines were found in this file.", 422);

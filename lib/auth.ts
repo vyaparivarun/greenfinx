@@ -1,5 +1,4 @@
 import { SignJWT, jwtVerify } from "jose";
-import bcrypt from "bcryptjs";
 import { cookies } from "next/headers";
 import { ObjectId } from "mongodb";
 import { db } from "./db.ts";
@@ -16,6 +15,7 @@ export interface SessionUser {
   id: string;
   email: string;
   name: string;
+  picture: string | null;
   org: string;
   role: "funder" | "admin";
   status: "pending" | "active";
@@ -26,8 +26,6 @@ export const isFreeEmail = (email: string) => FREE_MAIL.includes(email.split("@"
 export const isAdminEmail = (email: string) =>
   (process.env.ADMIN_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean).includes(email.toLowerCase());
 
-export const hashPassword = (pw: string) => bcrypt.hash(pw, 11);
-export const checkPassword = (pw: string, hash: string) => bcrypt.compare(pw, hash);
 
 export async function startSession(userId: string) {
   const token = await new SignJWT({ sub: userId })
@@ -54,9 +52,11 @@ export async function currentUser(): Promise<SessionUser | null> {
       id: String(u._id),
       email: u.email,
       name: u.name,
-      org: u.org,
+      picture: u.picture ?? null,
+      org: u.org ?? "",
       role: isAdminEmail(u.email) ? "admin" : "funder",
-      status: isAdminEmail(u.email) || u.status === "active" ? "active" : "pending",
+      // Test version: anyone signed in with Google can run checks. Lender checks come before launch.
+      status: "active",
       freeEmail: isFreeEmail(u.email),
     };
   } catch {
