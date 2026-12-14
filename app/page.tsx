@@ -414,7 +414,7 @@ function Result({ c, admin, onBack, onDeleted, onUpdated, readOnly }: { c: Check
     : v.label === "below_market" ? `${lakh(-v.differenceExGst)} under a fair price`
     : v.label === "fair" ? "In line with the market"
     : sys ? "Depends on missing details" : "Not enough to judge";
-  const meta = [c.header.epcName ? String(c.header.epcName) : "Installer not named", c.header.systemKw ? `${c.header.systemKw} kW` : null, c.header.state ? String(c.header.state) : null, c.header.documentDate ? `PI dated ${c.header.documentDate}` : null].filter(Boolean).join(" · ");
+  const meta = [c.header.epcName ? String(c.header.epcName) : "Installer not named", c.header.systemKw ? `${c.header.systemKw} kW` : null, c.header.state ? String(c.header.state) : null, c.header.documentDate ? `${c.header.documentType === "invoice" ? "Invoice" : c.header.documentType === "quotation" ? "Quote" : "PI"} dated ${c.header.documentDate}` : null].filter(Boolean).join(" · ");
 
   return (
     <div className="result">
@@ -443,7 +443,7 @@ function Result({ c, admin, onBack, onDeleted, onUpdated, readOnly }: { c: Check
         {sys ? <div><span>Price per kW, before GST</span><b className={sys.status === "high" ? "bad" : ""}>{inr(sys.piPerKw)}</b><em>fair {inr(sys.fairPerKw[0])} to {inr(sys.fairPerKw[2])}</em></div>
           : <div><span>Fair estimate</span><b>{inr(v.fairTotalExGst)}</b><em>{inr(v.fairRangeExGst[0])} to {inr(v.fairRangeExGst[1])}</em></div>}
         {m && <div><span>Loan covers</span><b className={m.bankShareOfRealCost >= 1 ? "bad" : ""}>{Math.round(m.bankShareOfRealCost * 100)}%</b><em>of the real cost</em></div>}
-        {m && <div><span>Customer&apos;s real stake</span><b className={m.customerStakeReal <= 0 ? "bad" : ""}>{inr(m.customerStakeReal)}</b><em>not {inr(m.customerStakeClaimed)}</em></div>}
+        {m && <div><span>Customer&apos;s real stake</span><b className={m.customerStakeReal <= 0 ? "bad" : ""}>{inr(m.customerStakeReal)}</b><em>{Math.abs(m.customerStakeReal - m.customerStakeClaimed) < 1 ? "same as the PI shows" : `not ${inr(m.customerStakeClaimed)}`}</em></div>}
       </div>
 
       {(v.missing?.length ?? 0) > 0 && !editing && (

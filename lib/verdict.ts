@@ -192,7 +192,9 @@ export function buildVerdict(
     const gstFactor = grand / piTotal;
     const loanAssumed = !opts.loanAmount;
     const loan = opts.loanAmount ?? grand * 0.8;
-    const fairIncl = fair * gstFactor;
+    // What the system really costs the customer: the fair price when the PI is
+    // inflated, otherwise what the PI charges (a cheap PI is still what they pay).
+    const fairIncl = label === "inflated" ? Math.min(fair * gstFactor, grand) : grand;
     marginCheck = {
       piGrandTotal: grand,
       loanAmount: loan,

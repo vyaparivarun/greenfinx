@@ -140,3 +140,19 @@ test("the pre-filled sample PI gives a verdict", async () => {
   assert.ok(v.judgedShare > 0.6);
   assert.ok(v.flags.some((f) => f.code === "vague_line"));
 });
+
+test("a PI at or below the fair price keeps the customer's stake as the PI shows", async () => {
+  const { buildVerdict } = await import("../lib/verdict.ts");
+  const { SAMPLE_LUMP_READ } = await import("../lib/sample-lump.ts");
+  const pi = structuredClone(SAMPLE_LUMP_READ);
+  // Price it cheaply so it is not inflated
+  pi.lines = pi.lines.map((l: any) => ({ ...l, amount: Math.round(l.amount * 0.6) }));
+  const total = pi.lines.reduce((a: number, l: any) => a + l.amount, 0);
+  pi.header.totalBeforeGst = total; pi.header.totalGst = Math.round(total * 0.089); pi.header.grandTotal = total + pi.header.totalGst;
+  const v = buildVerdict(pi, [], { asOf: "2026-12-14", spec: { customerType: "industrial", panelDcr: false, inverterType: "string", structureType: "standard" } as any });
+  if (v.marginCheck) {
+    assert.ok(v.label !== "inflated");
+    assert.ok(Math.abs(v.marginCheck.bankShareOfRealCost - 0.8) < 0.001);
+    assert.ok(Math.abs(v.marginCheck.customerStakeReal - v.marginCheck.customerStakeClaimed) < 1);
+  }
+});
